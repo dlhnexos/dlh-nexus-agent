@@ -1,9 +1,9 @@
 
 import json
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel, Field
-from workers import asgi, env
+from workers import asgi
 from js import fetch
 
 app = FastAPI(
@@ -27,14 +27,14 @@ async def health():
     return {"status": "healthy"}
 
 @app.post("/chat")
-async def chat(request: ChatRequest):
+async def chat(data: ChatRequest, request: Request):
 
-    api_key = getattr(env, "GROQ_API_KEY", None)
+    api_key = request.scope["env"].GROQ_API_KEY
 
     if not api_key:
         raise HTTPException(
             status_code=503,
-            detail="AI API key is not configured"
+            detail="API key not configured"
         )
 
     payload = {
@@ -42,15 +42,11 @@ async def chat(request: ChatRequest):
         "messages": [
             {
                 "role": "system",
-                "content": (
-                    "You are DLH NEXUS AGENT, "
-                    "an intelligent and helpful AI assistant. "
-                    "Give accurate and clear answers."
-                )
+                "content": "You are DLH NEXUS AGENT, a helpful AI assistant."
             },
             {
                 "role": "user",
-                "content": request.message
+                "content": data.message
             }
         ],
         "max_completion_tokens": 800
@@ -75,10 +71,10 @@ async def chat(request: ChatRequest):
                 detail="AI service request failed"
             )
 
-        data = await response.json()
+        result = json.loads(await response.text())
 
         return {
-            "reply": data.choices[0].message.content
+            "reply": result["choices"][0]["message"]["content"]
         }
 
     except HTTPException:
@@ -86,8 +82,9 @@ async def chat(request: ChatRequest):
     except Exception:
         raise HTTPException(
             status_code=502,
-            detail="Unable to connect to AI service"
+            detail="AI connection failed"
         )
 
 Default = asgi.entrypoint(app)
+
 
